@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<!-- App Sandbox: the app can only touch its own container and files the user picks. -->
+	<key>com.apple.security.app-sandbox</key>
+	<true/>
+	<!-- Read statements the user chooses; read-write only so the user can opt to move an imported PDF to the Trash. -->
+	<key>com.apple.security.files.user-selected.read-write</key>
+	<true/>
+	<!-- Deliberately absent: com.apple.security.network.client / network.server.
+	     Without them the sandbox blocks every network connection, so no data can leave this Mac. -->
+</dict>
+</plist>
