@@ -37,6 +37,7 @@ jobs:
           exit ${PIPESTATUS[0]}
       - name: Verify no network entitlement
         run: |
-          if grep -q "com.apple.security.network" Config/FinanceCheckin.entitlements; then
+          # Parse the plist (not grep) so comments mentioning the key don't count.
+          if plutil -convert json -o - Config/FinanceCheckin.entitlements | grep -q '"com.apple.security.network'; then
             echo "Network entitlement must not be added"; exit 1
           fi
