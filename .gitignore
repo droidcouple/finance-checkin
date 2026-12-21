@@ -1,0 +1,17 @@
+# Xcode
+DerivedData/
+build/
+*.xcuserstate
+xcuserdata/
+*.xcscmblueprint
+.swiftpm/
+FinanceCore/.build/
+FinanceCore/Package.resolved
+.DS_Store
+
+# Never commit real statements or exports
+*.pdf
+!SampleStatements/*.pdf
+*.fcvault
+*.csv
+!SampleStatements/*.csv
