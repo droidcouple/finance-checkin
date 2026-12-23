@@ -1,0 +1,27 @@
+# Alternative to the checked-in Xcode project: `brew install xcodegen && xcodegen generate`
+name: FinanceCheckin
+options:
+  deploymentTarget:
+    macOS: "15.0"
+packages:
+  FinanceCore:
+    path: FinanceCore
+targets:
+  FinanceCheckin:
+    type: application
+    platform: macOS
+    sources: [FinanceCheckin]
+    dependencies:
+      - package: FinanceCore
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: app.financecheckin.FinanceCheckin
+        INFOPLIST_KEY_CFBundleDisplayName: Finance Checkin
+        INFOPLIST_KEY_LSApplicationCategoryType: public.app-category.finance
+        GENERATE_INFOPLIST_FILE: YES
+        CODE_SIGN_ENTITLEMENTS: Config/FinanceCheckin.entitlements
+        CODE_SIGN_IDENTITY: "-"
+        ENABLE_HARDENED_RUNTIME: YES
+        SWIFT_VERSION: "5.0"
+        MARKETING_VERSION: 0.1.0
+        CURRENT_PROJECT_VERSION: 1
