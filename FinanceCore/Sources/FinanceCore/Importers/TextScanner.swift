@@ -12,7 +12,7 @@ public enum TextScanner {
     // MARK: Numbers
 
     /// Matches amounts like 1,23,456.78 / 1234 / (1,234.50) / -12.5. Not dates, not ISINs.
-    private static let numberRegex = try! NSRegularExpression(pattern: #"(?<![\w/-])\(?-?(?:\d{1,3}(?:,\d{2,3})+|\d+)(?:\.\d+)?\)?(?![\w/-]|\.\d)"#)
+    private static let numberRegex = try! NSRegularExpression(pattern: #"(?<![\w/-])\(?-?(?:(?:\d{1,3}(?:,\d{2,3})+|\d+)(?:\.\d+)?|\.\d+)\)?(?![\w/-]|\.\d)"#)
 
     public static func numbers(in line: String) -> [Double] {
         let cleaned = stripDates(stripIdentifiers(line))

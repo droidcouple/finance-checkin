@@ -67,7 +67,7 @@ Alternatively generate the project with XcodeGen: `xcodegen generate`.
 ## Trying it out
 
 - **Demo data:** on first launch choose *Explore with demo data* for a fictional two-PAN family with 18 months of check-ins and index history.
-- **Sample statements:** `SampleStatements/` has synthetic PDFs (every name, PAN and figure is made up) for each importer, plus sample index CSVs. The NSDL sample is password-protected with `ABCPT1234Z`, like a real CAS.
+- **Sample statements:** `SampleStatements/` has synthetic PDFs (every name, PAN and figure is made up) for each importer, plus sample index CSVs. The NSDL sample is password-protected with `ABCPT1234Z` and the CDSL sample with `ABCPT5678Q`, like a real CAS.
 
 Real statement layouts vary between depositories, AMCs, banks and over time, so parsers look for patterns (ISIN rows where quantity × price ≈ value, dated transaction rows, labelled fields) rather than fixed columns, and you review everything before saving. If one of your statements isn't read correctly, the fix belongs in `FinanceCore/Sources/FinanceCore/Importers` with a **synthetic** fixture that mimics its layout. Never commit a real statement.
 

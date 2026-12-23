@@ -10,6 +10,9 @@ import Foundation
 /// - MF transaction rows start with a date and appear under a scheme/ISIN header.
 /// Everything parsed is shown on the review screen before it's saved.
 public enum CASParser {
+    /// Which part of a sectioned (CDSL-style) CAS a line belongs to.
+    enum Section { case preamble, equityHoldings, fundHoldings, transactions }
+
     public static func parse(_ lines: [String]) -> StatementParseResult {
         var result = StatementParseResult(kind: .cas)
         result.statementDate = statementDate(in: lines)
@@ -17,12 +20,30 @@ public enum CASParser {
             TextScanner.pans(in: line)
         })
 
+        // CDSL statements repeat every ISIN in their transaction pages and in per-folio
+        // description blocks. When the document has holdings-table headers, only rows inside
+        // those tables are read.
+        let sectioned = lines.contains { isEquityHoldingsHeader($0) || isFundHoldingsHeader($0) }
+        var section: Section = .preamble
+        var skippedRows = 0
+
         var currentPAN: String? = result.pans.count == 1 ? result.pans.first : nil
         var currentFolio: String?
         var currentInstitution: String?
         var lastSecurity: (isin: String, name: String, assetClass: AssetClass)?
         var holdingsByKey: [String: Int] = [:]
         var i = 0
+
+        func add(_ h: ParsedHolding) {
+            let key = "\(h.pan ?? "-")|\(h.isin ?? h.name)|\(h.account ?? "-")"
+            if let existing = holdingsByKey[key] {
+                // Same row repeated (summary + detail sections): keep the one with more detail.
+                if result.holdings[existing].invested == nil, h.invested != nil { result.holdings[existing] = h }
+            } else {
+                holdingsByKey[key] = result.holdings.count
+                result.holdings.append(h)
+            }
+        }
 
         while i < lines.count {
             let line = lines[i]
@@ -32,37 +53,57 @@ public enum CASParser {
             if let folio = folioNumber(in: line) { currentFolio = folio }
             if let inst = institution(in: line) { currentInstitution = inst }
 
+            if sectioned {
+                if isEquityHoldingsHeader(line) { section = .equityHoldings }
+                else if isFundHoldingsHeader(line) { section = .fundHoldings }
+                else if isTransactionsHeader(line) { section = .transactions }
+            }
+
             if let isin = TextScanner.isin(in: line) {
-                // Gather the row: names and figures often wrap onto following lines.
+                // Gather the row: names and figures can wrap onto following lines.
                 var row = line
                 var j = i + 1
-                while TextScanner.numbers(in: row).count < 3, j < lines.count, j <= i + 3,
+                while TextScanner.numbers(in: stripLongIntegers(row)).count < 3, j < lines.count, j <= i + 3,
                       TextScanner.isin(in: lines[j]) == nil, TextScanner.leadingDate(in: lines[j]) == nil {
-                    row += " " + lines[j]
+                    row += "  " + lines[j]
                     j += 1
                 }
                 let assetClass: AssetClass = isin.hasPrefix("INF") ? .mutualFunds : .stocks
-                let name = securityName(row: row, isin: isin)
-                let figures = TextScanner.numbers(in: row)
 
+                if sectioned {
+                    switch section {
+                    case .equityHoldings:
+                        if let h = cdslEquityRow(row, isin: isin, assetClass: assetClass, pan: currentPAN) {
+                            add(h)
+                            i = max(i + 1, j)
+                            continue
+                        }
+                        skippedRows += 1
+                    case .fundHoldings:
+                        if let h = cdslFundRow(row, isin: isin, pan: currentPAN) {
+                            add(h)
+                            i = max(i + 1, j)
+                            continue
+                        }
+                        skippedRows += 1
+                    case .preamble, .transactions:
+                        break
+                    }
+                    i += 1
+                    continue
+                }
+
+                let name = securityName(row: row, isin: isin)
+                let figures = TextScanner.numbers(in: stripLongIntegers(row))
                 if let parsed = figuresToHolding(figures, assetClass: assetClass) {
                     if let folio = TextScanner.firstMatch(#"(?i)folio\s*(?:no\.?|number)?\s*[:\-]?\s*([A-Z0-9/]+)"#, in: row, group: 1) {
                         currentFolio = folio
                     }
-                    var h = ParsedHolding(assetClass: assetClass, name: name, isin: isin,
-                                          account: assetClass == .mutualFunds ? currentFolio : nil,
-                                          institution: assetClass == .mutualFunds ? currentInstitution : nil,
-                                          quantity: parsed.quantity, price: parsed.price, value: parsed.value,
-                                          invested: parsed.invested, pan: currentPAN)
-                    let key = "\(currentPAN ?? "-")|\(isin)|\(h.account ?? "-")"
-                    if let existing = holdingsByKey[key] {
-                        // Same row repeated (summary + detail sections): keep the one with more detail.
-                        if result.holdings[existing].invested == nil, h.invested != nil { result.holdings[existing] = h }
-                    } else {
-                        if h.name.isEmpty { h.name = isin }
-                        holdingsByKey[key] = result.holdings.count
-                        result.holdings.append(h)
-                    }
+                    add(ParsedHolding(assetClass: assetClass, name: name.isEmpty ? isin : name, isin: isin,
+                                      account: assetClass == .mutualFunds ? currentFolio : nil,
+                                      institution: assetClass == .mutualFunds ? currentInstitution : nil,
+                                      quantity: parsed.quantity, price: parsed.price, value: parsed.value,
+                                      invested: parsed.invested, pan: currentPAN))
                     lastSecurity = (isin, name, assetClass)
                     i = max(i + 1, j)
                     continue
@@ -73,7 +114,7 @@ public enum CASParser {
             }
 
             // MF transaction rows: "12-Jan-2026  SIP Purchase  5,000.00  41.234  121.26  1,234.567"
-            if let security = lastSecurity, security.assetClass == .mutualFunds,
+            if !sectioned, let security = lastSecurity, security.assetClass == .mutualFunds,
                let date = TextScanner.leadingDate(in: line), let flow = transaction(line: line) {
                 result.cashFlows.append(ParsedCashFlow(assetClass: .mutualFunds, isin: security.isin, holdingName: security.name,
                                                        date: date, amount: flow.amount, kind: flow.kind, units: flow.units,
@@ -101,6 +142,9 @@ public enum CASParser {
             i += 1
         }
 
+        if skippedRows > 0 {
+            result.warnings.append("\(skippedRows) row(s) in the holdings tables couldn't be read. Add them by hand if they're missing below.")
+        }
         if result.holdings.isEmpty {
             result.warnings.append("No holdings were recognised. Check that this is a CAS and that the PDF isn't a scanned image.")
         }
@@ -108,6 +152,103 @@ public enum CASParser {
             result.warnings.append("Couldn't find the statement date. Please set it before saving.")
         }
         return result
+    }
+
+    // MARK: Sectioned (CDSL) layout
+
+    static func isEquityHoldingsHeader(_ line: String) -> Bool {
+        line.range(of: #"(?i)holding\s+statement\s+as\s+on"#, options: .regularExpression) != nil
+    }
+
+    static func isFundHoldingsHeader(_ line: String) -> Bool {
+        line.range(of: #"(?i)mutual\s+fund\s+units\s+held"#, options: .regularExpression) != nil
+    }
+
+    static func isTransactionsHeader(_ line: String) -> Bool {
+        let l = line.lowercased()
+        if l.contains("statement of transactions") || l.contains("transaction details") { return true }
+        // Per-account transaction pages start with "DP Name : <broker>  BO ID : <16 chars>".
+        return l.contains("dp name") && (l.contains("bo id") || l.contains("dpid")) && !l.contains("client id")
+    }
+
+    /// Cells of a laid-out row: text runs separated by two or more spaces.
+    static func cells(_ row: String) -> [String] {
+        row.components(separatedBy: "  ").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+    }
+
+    static func isDataCell(_ cell: String) -> Bool {
+        cell == "--" || cell == "-" || cell.range(of: #"^-?(?:[\d,]+(?:\.\d+)?|\.\d+)$"#, options: .regularExpression) != nil
+    }
+
+    /// CDSL demat holdings row:
+    /// ISIN | Security | Current Bal | Frozen | Pledge | Pledge Setup | Free Bal | Market Price | Value.
+    /// Quantity is the first balance column, price and value are the last two cells
+    /// (balance columns can all be "--" for unexercised rights).
+    static func cdslEquityRow(_ row: String, isin: String, assetClass: AssetClass, pan: String?) -> ParsedHolding? {
+        let afterISIN = row.range(of: isin).map { String(row[$0.upperBound...]) } ?? row
+        let parts = cells(afterISIN)
+        if let dataStart = parts.firstIndex(where: isDataCell), parts.count - dataStart >= 3,
+           let price = TextScanner.parseNumber(parts[parts.count - 2]), let value = TextScanner.parseNumber(parts[parts.count - 1]), value >= 0 {
+            let name = parts[..<dataStart].filter { $0 != "@" }.joined(separator: " ")
+            let quantity = TextScanner.parseNumber(parts[dataStart]) ?? 0
+            return ParsedHolding(assetClass: assetClass, name: cleanName(name, isin: isin), isin: isin,
+                                 quantity: quantity, price: price, value: value, pan: pan)
+        }
+        // Cells weren't separable: fall back to quantity × price ≈ value.
+        guard let f = figuresToHolding(TextScanner.numbers(in: stripLongIntegers(afterISIN)), assetClass: assetClass) else { return nil }
+        return ParsedHolding(assetClass: assetClass, name: securityName(row: row, isin: isin), isin: isin,
+                             quantity: f.quantity, price: f.price, value: f.value, pan: pan)
+    }
+
+    /// CDSL "MUTUAL FUND UNITS HELD" row, name before ISIN:
+    /// Scheme | ISIN | Folio | [ARN or DIRECT] | Units | NAV | [Invested] | Value | [TER, commission, profit, return %].
+    static func cdslFundRow(_ row: String, isin: String, pan: String?) -> ParsedHolding? {
+        let parts = cells(row)
+        if let isinIndex = parts.firstIndex(where: { $0.contains(isin) }), isinIndex + 1 < parts.count {
+            let name = (parts[..<isinIndex] + [parts[isinIndex].replacingOccurrences(of: isin, with: "")])
+                .joined(separator: " ").trimmingCharacters(in: .whitespaces)
+            var folioEnd = isinIndex + 1
+            var folio = parts[folioEnd]
+            // A long folio can leave its "/0" tail in a cell of its own.
+            if folioEnd + 1 < parts.count, folio.hasSuffix("/"),
+               parts[folioEnd + 1].range(of: #"^\d{1,3}$"#, options: .regularExpression) != nil {
+                folio += parts[folioEnd + 1]
+                folioEnd += 1
+            }
+            let hasDistributionColumn = folioEnd + 1 < parts.count && !isDataCell(parts[folioEnd + 1])
+            let dataStart = folioEnd + 1 + (hasDistributionColumn ? 1 : 0)
+            let numerics = dataStart < parts.count ? parts[dataStart...].filter(isDataCell).compactMap(TextScanner.parseNumber) : []
+            if numerics.count >= 3 {
+                let units = numerics[0], nav = numerics[1]
+                // Value is the column that matches units × NAV. Statements without an
+                // "invested" column put it third; others put invested third and value fourth.
+                if let valueIndex = numerics.indices.dropFirst(2).first(where: { abs(units * nav - numerics[$0]) <= max(1, numerics[$0] * 0.02) }) {
+                    let invested = valueIndex >= 3 ? numerics[valueIndex - 1] : nil
+                    return ParsedHolding(assetClass: .mutualFunds, name: cleanName(name, isin: isin), isin: isin, account: folio,
+                                         quantity: units, price: nav, value: numerics[valueIndex],
+                                         invested: invested.flatMap { $0 > 0 ? $0 : nil }, pan: pan)
+                }
+            }
+        }
+        guard let f = figuresToHolding(TextScanner.numbers(in: stripLongIntegers(row)), assetClass: .mutualFunds) else { return nil }
+        let folio = TextScanner.firstMatch(#"\b\d{4,}(?:/\d+)?\b"#, in: row.replacingOccurrences(of: isin, with: " "))
+        return ParsedHolding(assetClass: .mutualFunds, name: securityName(row: row, isin: isin), isin: isin, account: folio,
+                             quantity: f.quantity, price: f.price, value: f.value, invested: f.invested, pan: pan)
+    }
+
+    static func cleanName(_ raw: String, isin: String) -> String {
+        var name = raw.replacingOccurrences(of: #"\s+"#, with: " ", options: .regularExpression)
+            .trimmingCharacters(in: CharacterSet(charactersIn: " -:#.,@"))
+        if let r = name.range(of: #"^[A-Z0-9]{2,6}\s*-\s*"#, options: .regularExpression) { name.removeSubrange(r) } // scheme code prefix
+        // CDSL appends the share type: "RELIANCE INDUSTRIES LTD#EQUITY SHARES".
+        if let r = name.range(of: #"\s*#.*$"#, options: .regularExpression), r.lowerBound > name.startIndex { name.removeSubrange(r) }
+        name = name.replacingOccurrences(of: "#", with: " ").replacingOccurrences(of: #"\s+"#, with: " ", options: .regularExpression)
+        return name.isEmpty ? isin : name
+    }
+
+    /// Folio numbers, BO IDs and client IDs are long bare integers; they are never amounts.
+    static func stripLongIntegers(_ text: String) -> String {
+        text.replacingOccurrences(of: #"(?<![\d.,])\d{7,}(?![\d.,])"#, with: " ", options: .regularExpression)
     }
 
     // MARK: Pieces

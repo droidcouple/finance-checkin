@@ -85,6 +85,32 @@ enum Fixtures {
     Closing Portfolio Value  68,45,210.55
     """
 
+    /// Synthetic CDSL CAS text, as rebuilt from glyph positions (cells separated by 2+ spaces).
+    /// Includes a transaction page that repeats ISINs and must not create holdings.
+    static let cdslCAS = """
+    Consolidated Account Statement
+    CDSL
+    for the period from 01-11-2026 to 30-11-2026
+    DEMO PERSON TWO (PAN : ABCPT5678Q)
+    DP Name : DEMO BROKING LIMITED  BO ID : 1208160000000001
+    Date  Transaction  Debit  Credit  Balance
+    INE002A01018 - RELIANCE INDUSTRIES LTD
+    05-11-2026  BY CM-BUY  10  40  40
+    STATEMENT OF TRANSACTIONS ENDS
+    DP Name : DEMO BROKING LIMITED  DP ID : 12081600  CLIENT ID : 00000001
+    HOLDING STATEMENT AS ON 30-11-2026
+    ISIN  Security  Current Bal  Frozen Bal  Pledge Bal  Pledge Setup Bal  Free Bal  Market Price  Value
+    INE002A01018  RELIANCE INDUSTRIES LTD#EQUITY  40.000  --  --  --  40.000  2,945.60  1,17,824.00
+    INE009A01021  INFOSYS LIMITED  12.000  --  --  --  12.000  1,890.40  22,684.80
+    INE0DEMO1011  DEMO RIGHTS ENTITLEMENT  --  --  --  --  --  0.00  0.00
+    INE777Z01015  DEMO PENNY LTD  1.000  --  --  --  1.000  .196  .196
+    Portfolio Value  1,40,508.996
+    MUTUAL FUND UNITS HELD AS ON 30-11-2026
+    Scheme Name  ISIN  Folio No.  ARN Code  Closing Bal (Units)  NAV  Total Amount Invested  Valuation  Annualised TER  Commission  Unrealised Profit  Return %
+    DEMO LARGE CAP FUND - DIRECT GROWTH  INF999Z01029  91234567890  DIRECT  321.456  85.12  25,000.00  27,362.33  0.75  0.00  2,362.33  9.45
+    DEMO LIQUID FUND - GROWTH  INF999Z01037  5544332211/  0  ARN-12345  10.250  3,100.50  31,780.13  0.20
+    """
+
     static let niftyCSV = """
     "Date","Open","High","Low","Close","Shares Traded","Turnover (₹ Cr)"
     "01-JAN-2026","24000.00","24100.00","23900.00","24050.00","100","10"

@@ -89,6 +89,61 @@ final class ParserTests: XCTestCase {
         XCTAssertEqual(r.totalValue, 566_853.63, accuracy: 0.5)
     }
 
+    func testCDSLCASReadsOnlyHoldingTables() throws {
+        let r = StatementParser.parse([Fixtures.cdslCAS], as: .cas)
+        XCTAssertEqual(r.pans, ["ABCPT5678Q"])
+        XCTAssertEqual(r.statementDate, IndianCalendar.date(2026, 11, 30))
+        XCTAssertEqual(r.holdings.count, 6, r.holdings.map { "\($0.isin ?? "") \($0.value)" }.joined(separator: "\n"))
+
+        let reliance = try XCTUnwrap(r.holdings.first { $0.isin == "INE002A01018" })
+        XCTAssertEqual(reliance.quantity, 40)
+        XCTAssertEqual(reliance.price, 2945.60)
+        XCTAssertEqual(reliance.value, 117_824)
+        XCTAssertEqual(reliance.name, "RELIANCE INDUSTRIES LTD")
+        XCTAssertEqual(reliance.pan, "ABCPT5678Q")
+
+        let rights = try XCTUnwrap(r.holdings.first { $0.isin == "INE0DEMO1011" })
+        XCTAssertEqual(rights.quantity, 0)
+        XCTAssertEqual(rights.value, 0)
+
+        let penny = try XCTUnwrap(r.holdings.first { $0.isin == "INE777Z01015" })
+        XCTAssertEqual(penny.price ?? 0, 0.196, accuracy: 0.0001)
+        XCTAssertEqual(penny.value, 0.196, accuracy: 0.0001)
+
+        let largeCap = try XCTUnwrap(r.holdings.first { $0.isin == "INF999Z01029" })
+        XCTAssertEqual(largeCap.assetClass, .mutualFunds)
+        XCTAssertEqual(largeCap.quantity, 321.456)
+        XCTAssertEqual(largeCap.price, 85.12)
+        XCTAssertEqual(largeCap.invested, 25_000)
+        XCTAssertEqual(largeCap.value, 27_362.33)
+        XCTAssertEqual(largeCap.account, "91234567890")
+        XCTAssertEqual(largeCap.name, "DEMO LARGE CAP FUND - DIRECT GROWTH")
+
+        let liquid = try XCTUnwrap(r.holdings.first { $0.isin == "INF999Z01037" })
+        XCTAssertEqual(liquid.account, "5544332211/0")
+        XCTAssertEqual(liquid.quantity, 10.25)
+        XCTAssertEqual(liquid.value, 31_780.13)
+        XCTAssertNil(liquid.invested)
+        XCTAssertTrue(r.cashFlows.isEmpty)
+    }
+
+    func testLayoutTextRebuildsColumns() {
+        func glyphs(_ text: String, x: Double, y: Double) -> [LayoutText.Glyph] {
+            text.enumerated().map { i, c in
+                LayoutText.Glyph(character: c, minX: x + Double(i) * 5, minY: y, width: 5, height: 10)
+            }
+        }
+        // Cells given out of order, a duplicated overlay glyph and a non-ASCII overlay.
+        var g = glyphs("2,945.60", x: 300, y: 100) + glyphs("INE002A01018", x: 10, y: 100.5)
+        g += glyphs("RELIANCE", x: 100, y: 99.8) + [LayoutText.Glyph(character: "R", minX: 100, minY: 100, width: 5, height: 10)]
+        g += [LayoutText.Glyph(character: "\u{0915}", minX: 200, minY: 100, width: 5, height: 10)]
+        g += glyphs("HOLDING", x: 10, y: 130)
+        let lines = LayoutText.lines(from: g)
+        XCTAssertEqual(lines.count, 2, lines.joined(separator: "|"))
+        let row = lines.first { $0.contains("INE002A01018") } ?? ""
+        XCTAssertEqual(CASParser.cells(row), ["INE002A01018", "RELIANCE", "2,945.60"])
+    }
+
     func testCAMSCASWithTransactions() throws {
         let r = StatementParser.parse([Fixtures.camsCAS], as: .cas)
         XCTAssertEqual(r.statementDate, IndianCalendar.date(2026, 11, 30))
